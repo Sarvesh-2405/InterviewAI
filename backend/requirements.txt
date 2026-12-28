@@ -1,0 +1,39 @@
+# InterviewAI Backend Dependencies
+# Install with: pip install -r requirements.txt
+
+# Core Web Framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+python-dotenv>=1.0.1
+httpx>=0.27.0
+websockets>=13.0
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+
+# Database (SQLite default, PostgreSQL-compatible via SQLAlchemy 2.0)
+sqlalchemy>=2.0.35
+
+# Authentication (PyJWT + bcrypt avoid passlib/Python 3.13 compatibility issues)
+PyJWT>=2.9.0
+bcrypt>=4.2.0
+
+# Resume PDF Parsing
+pymupdf>=1.24.10
+
+# Speech-to-Text (Local)
+faster-whisper>=1.1.0
+
+# Text-to-Speech (Local Kokoro 82M)
+# Python 3.13+: use kokoro-onnx (bundles espeakng-loader and runs on CPU via ONNX Runtime)
+kokoro-onnx>=0.4.0
+# Python 3.10-3.12 alternative:
+# kokoro>=0.9.4
+soundfile>=0.12.1
+numpy>=1.26.0
+
+# Optional: PostgreSQL driver for future migration
+# psycopg2-binary>=2.9.10
+
+# Optional: Silero VAD (uses torch/torchaudio if installed)
+# silero-vad>=5.1.2
