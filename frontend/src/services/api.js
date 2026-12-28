@@ -99,6 +99,11 @@ async function request(path, options = {}) {
 export const api = {
   // System & Voice
   getSystemStatus: () => request('/api/system/status'),
+  getLlmConfig: () => request('/api/system/llm-config'),
+  updateLlmConfig: (payload) =>
+    request('/api/system/llm-config', { method: 'PUT', body: JSON.stringify(payload) }),
+  testLlmConfig: (payload) =>
+    request('/api/system/llm-config/test', { method: 'POST', body: JSON.stringify(payload) }),
   synthesizeSpeech: (text, voice = null, speed = null) =>
     request('/api/voice/synthesize', {
       method: 'POST',

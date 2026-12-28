@@ -5,6 +5,8 @@ __pycache__/
 .venv/
 venv/
 backend/.env
+backend/llm_settings.json
+backend/models/
 backend/*.db
 backend/*.db-wal
 backend/*.db-shm

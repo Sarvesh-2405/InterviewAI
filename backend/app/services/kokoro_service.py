@@ -11,6 +11,7 @@ Optimized for RTX 3050 4GB + 16GB RAM laptops:
 """
 import asyncio
 import hashlib
+import importlib
 import importlib.util
 import logging
 import threading
@@ -159,14 +160,15 @@ class KokoroService:
                     self._engine = Kokoro(str(self.model_path), str(self.voices_path))
                     self._backend = "onnx"
                 else:
-                    from kokoro import KPipeline
+                    kokoro_mod = importlib.import_module("kokoro")
+                    kpipeline_cls = getattr(kokoro_mod, "KPipeline")
 
                     logger.info(
                         "Loading Kokoro 82M PyTorch pipeline (lang=%s, device=%s)...",
                         self.lang_code,
                         self.device,
                     )
-                    self._engine = KPipeline(lang_code=self.lang_code, device=self.device)
+                    self._engine = kpipeline_cls(lang_code=self.lang_code, device=self.device)
                     self._backend = "torch"
 
                 self._load_error = None

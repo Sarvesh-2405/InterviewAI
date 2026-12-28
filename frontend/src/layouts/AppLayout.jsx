@@ -34,19 +34,30 @@ export default function AppLayout() {
 
   useEffect(() => {
     let active = true
-    api.getSystemStatus()
-      .then((res) => {
-        if (active) setAiStatus(res)
-      })
-      .catch(() => {
-        if (active) setAiStatus({ all_core_ready: false, services: null })
-      })
+    const fetchStatus = () => {
+      api.getSystemStatus()
+        .then((res) => {
+          if (active) setAiStatus(res)
+        })
+        .catch(() => {
+          if (active) setAiStatus({ all_core_ready: false, services: null })
+        })
+    }
+    fetchStatus()
+    const onLlmUpdate = (e) => { if (active && e.detail) setAiStatus(e.detail) }
+    window.addEventListener('interviewai:llm-updated', onLlmUpdate)
     return () => {
       active = false
+      window.removeEventListener('interviewai:llm-updated', onLlmUpdate)
     }
   }, [])
 
-  const ollamaReady = aiStatus?.services?.ollama?.status === 'ready'
+  const llmReady = (aiStatus?.services?.llm || aiStatus?.services?.ollama)?.status === 'ready'
+  const activeLabel = aiStatus?.active_provider === 'gemini'
+    ? 'Gemini'
+    : aiStatus?.active_provider === 'openrouter'
+    ? 'OpenRouter'
+    : 'Ollama'
 
   const handleLogout = () => {
     logout()
@@ -128,23 +139,25 @@ export default function AppLayout() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Cpu className="h-3.5 w-3.5 text-indigo-400" />
-                <span className="text-xs font-medium text-slate-200">Local AI Stack</span>
+                <span className="text-xs font-medium text-slate-200">
+                  {aiStatus ? activeLabel : 'AI Engine'}
+                </span>
               </div>
               <span
                 className={`h-2 w-2 rounded-full ${
                   aiStatus === null
                     ? 'bg-slate-500 animate-pulse'
-                    : ollamaReady
+                    : llmReady
                     ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
                     : 'bg-amber-400'
                 }`}
               />
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">
+            <p className="text-[11px] text-slate-400 mt-1 truncate">
               {aiStatus === null
-                ? 'Checking Ollama...'
-                : ollamaReady
-                ? 'Gemma 3:4B ready locally'
+                ? 'Checking AI engine...'
+                : llmReady
+                ? `${aiStatus.active_model || 'Ready'}`
                 : 'View setup diagnostics'}
             </p>
           </button>
@@ -188,7 +201,7 @@ export default function AppLayout() {
             onClick={() => setStatusModalOpen(true)}
             className="text-xs text-slate-300 flex items-center gap-1.5 rounded-full border border-white/[0.08] px-2.5 py-1"
           >
-            <span className={`h-2 w-2 rounded-full ${ollamaReady ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            <span className={`h-2 w-2 rounded-full ${llmReady ? 'bg-emerald-400' : 'bg-amber-400'}`} />
             AI
           </button>
         </header>

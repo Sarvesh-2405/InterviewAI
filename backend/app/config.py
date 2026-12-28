@@ -32,11 +32,27 @@ class Settings(BaseSettings):
     AUDIO_CACHE_DIR: str = str(BASE_DIR / "audio_cache")
     MAX_UPLOAD_SIZE_MB: int = 10
 
+    # LLM Provider: ollama (default local) | gemini | openrouter
+    LLM_PROVIDER: str = "ollama"
+
     # Ollama / Gemma
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "gemma3:4b"
     OLLAMA_TIMEOUT_SECONDS: int = 120
     OLLAMA_NUM_CTX: int = 4096
+
+    # Optional Google Gemini Free Tier API
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+
+    # Optional OpenRouter API
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_MODEL: str = "google/gemma-3-4b-it:free"
+    OPENROUTER_SITE_URL: str = "http://localhost:5173"
+    OPENROUTER_APP_NAME: str = "InterviewAI"
+
+    # Runtime persisted LLM override file (gitignored)
+    LLM_SETTINGS_FILE: str = str(BASE_DIR / "llm_settings.json")
 
     # Faster-Whisper (CPU int8 preserves VRAM for Gemma 3:4B)
     WHISPER_MODEL: str = "small"

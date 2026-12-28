@@ -7,7 +7,7 @@ import LoadingSpinner from './LoadingSpinner'
 function ServiceRow({ icon: Icon, title, subtitle, service }) {
   const ok = service?.status === 'ready' || service?.status === 'available'
   const optional = service?.status === 'optional_disabled'
-  const warn = service?.status === 'model_missing' || service?.status === 'not_installed'
+  const warn = service?.status === 'model_missing' || service?.status === 'not_installed' || service?.status === 'key_missing'
 
   const badgeCls = ok
     ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
@@ -92,9 +92,9 @@ export default function SystemStatusModal({ open, onClose }) {
           >
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
               <div>
-                <h3 className="text-lg font-semibold text-white">Local AI Engine Diagnostics</h3>
+                <h3 className="text-lg font-semibold text-white">AI Engine Diagnostics</h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  100% local inference — no cloud or paid LLM APIs are used.
+                  Switch between local Ollama, Gemini API (free tier), or OpenRouter in Settings.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -125,9 +125,9 @@ export default function SystemStatusModal({ open, onClose }) {
                 <>
                   <ServiceRow
                     icon={Cpu}
-                    title={`Ollama · ${data.config?.ollama_model || 'gemma3:4b'}`}
+                    title={`${data.active_provider_label || 'Ollama'} · ${data.active_model || data.config?.ollama_model || 'gemma3:4b'}`}
                     subtitle="Question generation, dynamic follow-ups, evaluation & reports"
-                    service={data.services?.ollama}
+                    service={data.services?.llm || data.services?.ollama}
                   />
                   <ServiceRow
                     icon={Mic}
