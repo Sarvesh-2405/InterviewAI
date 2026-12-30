@@ -23,6 +23,7 @@ pymupdf>=1.24.10
 
 # Speech-to-Text (Local)
 faster-whisper>=1.1.0
+av>=11.0.0
 
 # Text-to-Speech (Local Kokoro 82M)
 # Python 3.13+: use kokoro-onnx (bundles espeakng-loader and runs on CPU via ONNX Runtime)

@@ -197,3 +197,93 @@ async def transcribe_audio(
                 "setup_instructions": whisper_service.check_status().get("setup_instructions", []),
             },
         ) from exc
+
+
+@router.post("/api/voice/verify")
+async def verify_voice_check(
+    file: UploadFile = File(...),
+    expected_text: str = Form(...),
+    language: Optional[str] = Form(default=None),
+    current_user: User = Depends(get_current_user),
+):
+    """Verify candidate microphone clarity by transcribing a spoken phrase and comparing it."""
+    import difflib
+    import re
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="No audio data received.")
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Audio recording exceeds 15 MB limit.")
+
+    expected_clean = expected_text.strip()
+    if not expected_clean:
+        raise HTTPException(status_code=400, detail="expected_text is required.")
+
+    try:
+        result = await whisper_service.transcribe_bytes(
+            audio_bytes=content,
+            filename=file.filename or "voice_check.webm",
+            language=language or settings.WHISPER_LANGUAGE,
+        )
+    except WhisperUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "message": str(exc),
+                "setup_instructions": whisper_service.check_status().get("setup_instructions", []),
+            },
+        ) from exc
+
+    transcript = (result.get("text") or "").strip()
+
+    def _norm_words(s: str) -> list:
+        cleaned = re.sub(r"[^a-z0-9\s]", " ", s.lower())
+        return [w for w in cleaned.split() if w]
+
+    exp_words = _norm_words(expected_clean)
+    got_words = _norm_words(transcript)
+
+    if not got_words:
+        return {
+            "verified": False,
+            "match_score": 0.0,
+            "transcript": transcript,
+            "expected_text": expected_clean,
+            "missing_words": exp_words,
+            "duration_seconds": result.get("duration_seconds", 0),
+            "processing_seconds": result.get("processing_seconds", 0),
+            "message": "No clear speech was detected. Check that your microphone isn't muted and try again.",
+        }
+
+    # Combine sequence similarity and word-level overlap (with small phonetic tolerance)
+    seq_ratio = difflib.SequenceMatcher(None, " ".join(exp_words), " ".join(got_words)).ratio()
+    matched = 0
+    missing_words = []
+    for ew in exp_words:
+        if any(difflib.SequenceMatcher(None, ew, gw).ratio() >= 0.72 for gw in got_words):
+            matched += 1
+        else:
+            missing_words.append(ew)
+
+    word_ratio = matched / max(1, len(exp_words))
+    match_score = round((word_ratio * 0.65 + seq_ratio * 0.35) * 100, 1)
+    verified = match_score >= 65.0
+
+    if verified:
+        msg = f"Voice verified! Your microphone is clear and working well ({match_score:.0f}% match)."
+    elif match_score >= 35.0:
+        msg = f"Audio was detected, but only {match_score:.0f}% of the phrase matched. Move closer to your mic or reduce background noise and retry."
+    else:
+        msg = f"Speech was unclear ({match_score:.0f}% match). Please check your selected microphone and repeat the phrase clearly."
+
+    return {
+        "verified": verified,
+        "match_score": match_score,
+        "transcript": transcript,
+        "expected_text": expected_clean,
+        "missing_words": missing_words,
+        "duration_seconds": result.get("duration_seconds", 0),
+        "processing_seconds": result.get("processing_seconds", 0),
+        "message": msg,
+    }

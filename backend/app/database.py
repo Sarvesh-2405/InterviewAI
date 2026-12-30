@@ -45,6 +45,19 @@ def get_db():
 
 
 def init_db():
-    """Create all database tables if they do not exist."""
+    """Create all database tables if they do not exist and apply lightweight migrations."""
+    from sqlalchemy import inspect, text
     from app.models import user, resume, interview  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
+
+    # Lightweight additive column check for existing SQLite/PostgreSQL databases
+    inspector = inspect(engine)
+    if "interviews" in inspector.get_table_names():
+        existing_cols = {c["name"] for c in inspector.get_columns("interviews")}
+        with engine.begin() as conn:
+            if "proctor_violations" not in existing_cols:
+                conn.execute(text("ALTER TABLE interviews ADD COLUMN proctor_violations INTEGER NOT NULL DEFAULT 0"))
+            if "proctor_events" not in existing_cols:
+                col_type = "JSON" if not is_sqlite else "TEXT"
+                conn.execute(text(f"ALTER TABLE interviews ADD COLUMN proctor_events {col_type}"))

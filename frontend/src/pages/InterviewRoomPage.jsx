@@ -10,10 +10,13 @@ import {
   FileBarChart2,
   Mic,
   MicOff,
+  Monitor,
   Pause,
   Play,
   RotateCcw,
   Send,
+  ShieldAlert,
+  ShieldCheck,
   SkipForward,
   Square,
   Volume2,
@@ -23,8 +26,10 @@ import {
 } from 'lucide-react'
 import AIAvatar from '../components/AIAvatar'
 import LoadingSpinner from '../components/LoadingSpinner'
+import PreInterviewCheck from '../components/PreInterviewCheck'
 import { useToast } from '../context/ToastContext'
 import { useAudioRecorder } from '../hooks/useAudioRecorder'
+import { useScreenProctor } from '../hooks/useScreenProctor'
 import { useSpeechPlayer } from '../hooks/useSpeechPlayer'
 import { useTimer } from '../hooks/useTimer'
 import { api, getInterviewWsUrl } from '../services/api'
@@ -55,11 +60,33 @@ export default function InterviewRoomPage() {
   const [wsConnected, setWsConnected] = useState(false)
 
   const [isPaused, setIsPaused] = useState(false)
-  const isTimerRunning = Boolean(interview) && !isPaused && interview.status === 'in_progress' && !ending
+  const [showPreCheck, setShowPreCheck] = useState(false)
+  const [proctorEnabled, setProctorEnabled] = useState(false)
+  const [violationCount, setViolationCount] = useState(0)
+
+  const isTimerRunning = Boolean(interview) && !showPreCheck && !isPaused && interview.status === 'in_progress' && !ending
   const [elapsedSeconds, setElapsedSeconds] = useTimer(interview?.elapsed_seconds || 0, isTimerRunning)
 
   const wsRef = useRef(null)
   const initializedRef = useRef(false)
+  const elapsedRef = useRef(elapsedSeconds)
+  useEffect(() => { elapsedRef.current = elapsedSeconds }, [elapsedSeconds])
+
+  // Screen-sharing & anti-cheat proctoring hook
+  const proctor = useScreenProctor({
+    active: proctorEnabled && !showPreCheck && !isPaused && !ending,
+    onViolation: useCallback(
+      (alert) => {
+        setViolationCount((c) => c + 1)
+        api.logProctorEvent(id, {
+          event_type: alert.eventType,
+          detail: alert.detail,
+          elapsed_seconds: elapsedRef.current,
+        }).catch(() => {})
+      },
+      [id]
+    ),
+  })
 
   // Kokoro TTS player
   const speech = useSpeechPlayer()
@@ -122,6 +149,34 @@ export default function InterviewRoomPage() {
     }
   }, [interview?.mode, speech])
 
+  const startFirstQuestion = useCallback(async (ivObj) => {
+    setGeneratingQ(true)
+    setAiError(null)
+    try {
+      const started = await api.startInterview(id)
+      if (started.question) {
+        setCurrentQuestion(started.question)
+        setInterview((prev) => ({
+          ...prev,
+          status: started.interview_status,
+          current_question_index: started.question.question_number,
+          questions: [started.question],
+        }))
+        if (started.audio_error) setAudioError(started.audio_error)
+        if ((ivObj?.mode || interview?.mode) === 'voice' && started.question.audio_url) {
+          speech.playUrl(started.question.audio_url)
+        }
+      }
+    } catch (err) {
+      setAiError({
+        message: err.message,
+        setupInstructions: err.setupInstructions || [],
+      })
+    } finally {
+      setGeneratingQ(false)
+    }
+  }, [id, interview?.mode, speech])
+
   // Start / Load interview session
   const loadSession = useCallback(async () => {
     setLoading(true)
@@ -131,8 +186,10 @@ export default function InterviewRoomPage() {
       setInterview(iv)
       setElapsedSeconds(iv.elapsed_seconds || 0)
       setIsPaused(iv.status === 'paused')
+      setViolationCount(iv.proctor_violations || 0)
 
       if (iv.questions && iv.questions.length > 0) {
+        setShowPreCheck(false)
         const last = iv.questions[iv.questions.length - 1]
         setCurrentQuestion(last)
         if (last.evaluation) {
@@ -152,30 +209,8 @@ export default function InterviewRoomPage() {
           speech.playUrl(last.audio_url)
         }
       } else if (iv.status !== 'completed' && iv.status !== 'abandoned') {
-        setGeneratingQ(true)
-        try {
-          const started = await api.startInterview(id)
-          if (started.question) {
-            setCurrentQuestion(started.question)
-            setInterview((prev) => ({
-              ...prev,
-              status: started.interview_status,
-              current_question_index: started.question.question_number,
-              questions: [started.question],
-            }))
-            if (started.audio_error) setAudioError(started.audio_error)
-            if (iv.mode === 'voice' && started.question.audio_url) {
-              speech.playUrl(started.question.audio_url)
-            }
-          }
-        } catch (err) {
-          setAiError({
-            message: err.message,
-            setupInstructions: err.setupInstructions || [],
-          })
-        } finally {
-          setGeneratingQ(false)
-        }
+        // Show pre-interview Voice Verification & Entire-Screen Proctoring check before Question 1
+        setShowPreCheck(true)
       }
     } catch (err) {
       toast.error(err.message)
@@ -184,6 +219,20 @@ export default function InterviewRoomPage() {
       setLoading(false)
     }
   }, [id, navigate, setElapsedSeconds, toast]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleCompletePreCheck = useCallback(
+    async ({ proctorEnabled: enableProctor }) => {
+      setProctorEnabled(enableProctor)
+      setShowPreCheck(false)
+      if (enableProctor && !proctor.isFullscreen) {
+        proctor.enterFullscreen()
+      }
+      if (!currentQuestion) {
+        await startFirstQuestion(interview)
+      }
+    },
+    [currentQuestion, interview, proctor, startFirstQuestion]
+  )
 
   useEffect(() => {
     if (!initializedRef.current) {
@@ -336,6 +385,8 @@ export default function InterviewRoomPage() {
     }
     speech.stop()
     if (recorder.isRecording) recorder.cancelRecording()
+    proctor.stopScreenShare()
+    proctor.exitFullscreen()
     setEnding(true)
     try {
       const updated = await api.updateInterviewState(id, 'end', elapsedSeconds)
@@ -408,6 +459,38 @@ export default function InterviewRoomPage() {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            {!showPreCheck && (
+              proctorEnabled && proctor.isSharing ? (
+                <span
+                  className={`hidden md:inline-flex badge text-[11px] ${
+                    violationCount > 0
+                      ? 'bg-rose-500/15 border-rose-500/30 text-rose-200'
+                      : 'bg-emerald-500/12 border-emerald-500/30 text-emerald-300'
+                  }`}
+                  title={proctor.isEntireScreen ? 'Entire screen proctoring active' : 'Partial screen shared'}
+                >
+                  {violationCount > 0 ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                  {violationCount > 0 ? `${violationCount} Alert${violationCount > 1 ? 's' : ''}` : 'Proctored'}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await proctor.requestNotificationPermission()
+                    const r = await proctor.startScreenShare()
+                    if (r.ok) {
+                      setProctorEnabled(true)
+                      toast.success('Screen proctoring enabled.')
+                    }
+                  }}
+                  className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.07] px-2.5 py-1.5 text-[11px] text-slate-300 transition-colors"
+                  title="Enable entire-screen anti-cheat monitoring"
+                >
+                  <Monitor className="h-3.5 w-3.5 text-sky-400" />
+                  Share Screen
+                </button>
+              )
+            )}
             <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 font-mono text-xs text-slate-200">
               <Clock className="h-3.5 w-3.5 text-indigo-400" />
               {formatDuration(elapsedSeconds)}
@@ -415,9 +498,11 @@ export default function InterviewRoomPage() {
             <span className="badge bg-indigo-500/12 border-indigo-500/30 text-indigo-200 font-mono">
               Q {qNum} / {totalQ}
             </span>
-            <button onClick={handlePauseResume} className="btn-secondary py-1.5 px-3 text-xs" disabled={ending}>
-              {isPaused ? <><Play className="h-3.5 w-3.5" /> Resume</> : <><Pause className="h-3.5 w-3.5" /> Pause</>}
-            </button>
+            {!showPreCheck && (
+              <button onClick={handlePauseResume} className="btn-secondary py-1.5 px-3 text-xs" disabled={ending}>
+                {isPaused ? <><Play className="h-3.5 w-3.5" /> Resume</> : <><Pause className="h-3.5 w-3.5" /> Pause</>}
+              </button>
+            )}
             <button
               onClick={() => handleEndInterview(false)}
               disabled={ending}
@@ -441,6 +526,14 @@ export default function InterviewRoomPage() {
 
       {/* Main Stage */}
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+        {showPreCheck ? (
+          <PreInterviewCheck
+            mode={interview?.mode || 'voice'}
+            proctor={proctor}
+            onComplete={handleCompletePreCheck}
+          />
+        ) : (
+          <>
         {/* Local AI Error Banner */}
         {aiError && (
           <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 space-y-3">
@@ -781,7 +874,84 @@ export default function InterviewRoomPage() {
             </motion.section>
           )}
         </AnimatePresence>
+          </>
+        )}
       </main>
+
+      {/* Proctoring Violation Popup Notification */}
+      <AnimatePresence>
+        {proctor.activeAlert && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={proctor.dismissAlert}
+              className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              className="relative z-10 w-full max-w-md rounded-2xl border border-rose-500/40 bg-[#170C10]/95 p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="h-11 w-11 shrink-0 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-300">
+                  <ShieldAlert className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-rose-100">Anti-Cheat Alert</h3>
+                  <p className="text-xs text-rose-300/80 font-mono mt-0.5">
+                    Warning #{violationCount} · {(proctor.activeAlert.eventType || '').replace(/_/g, ' ')}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-sm text-slate-200 leading-relaxed">
+                {proctor.activeAlert.detail}
+              </p>
+
+              <p className="text-[11px] text-slate-400">
+                This event has been recorded on your interview session report. Please stay on this interview window without switching tabs or opening external apps.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
+                {!proctor.isSharing && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await proctor.startScreenShare()
+                      if (res.ok) proctor.dismissAlert()
+                    }}
+                    className="btn-secondary text-xs border-sky-500/30 text-sky-200"
+                  >
+                    <Monitor className="h-3.5 w-3.5" /> Re-share Screen
+                  </button>
+                )}
+                {proctor.activeAlert.eventType === 'fullscreen_exit' && !proctor.isFullscreen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      proctor.enterFullscreen()
+                      proctor.dismissAlert()
+                    }}
+                    className="btn-secondary text-xs"
+                  >
+                    Return to Fullscreen
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={proctor.dismissAlert}
+                  className="btn-primary text-xs bg-gradient-to-r from-rose-500 to-orange-500"
+                >
+                  I Understand, Return
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

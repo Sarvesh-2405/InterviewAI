@@ -59,6 +59,7 @@ class InterviewSummaryOut(BaseModel):
     elapsed_seconds: int
     overall_score: Optional[float] = None
     answered_count: int = 0
+    proctor_violations: int = 0
     resume_filename: Optional[str] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
@@ -68,7 +69,20 @@ class InterviewSummaryOut(BaseModel):
 class InterviewOut(InterviewSummaryOut):
     focus_topics: Optional[List[str]] = None
     covered_topics: Optional[List[str]] = None
+    proctor_events: Optional[List[dict]] = None
     questions: List[InterviewQuestionOut] = Field(default_factory=list)
+
+
+class ProctorEventCreate(BaseModel):
+    event_type: Literal[
+        "tab_switch",
+        "window_blur",
+        "screen_share_stopped",
+        "fullscreen_exit",
+        "non_fullscreen_share",
+    ]
+    detail: Optional[str] = Field(default=None, max_length=300)
+    elapsed_seconds: Optional[int] = Field(default=None, ge=0)
 
 
 class SubmitAnswerRequest(BaseModel):

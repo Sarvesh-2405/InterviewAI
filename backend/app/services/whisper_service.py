@@ -122,12 +122,51 @@ class WhisperService:
                     f"Failed to load Faster-Whisper '{self.model_size}': {exc}"
                 ) from exc
 
+    def _decode_audio_to_16k_mono(self, audio_path: str):
+        """Decode audio file to 16kHz mono float32 numpy array using PyAV directly.
+
+        Avoids faster-whisper's internal av.open(..., metadata_errors="ignore") call,
+        which breaks on PyAV >= 17/19 where metadata_errors was removed.
+        """
+        import av
+        import numpy as np
+
+        resampler = av.audio.resampler.AudioResampler(
+            format="fltp",
+            layout="mono",
+            rate=16000,
+        )
+        chunks = []
+        with av.open(audio_path, mode="r") as container:
+            if not container.streams.audio:
+                raise WhisperUnavailableError("No audio stream found in the recorded file.")
+            stream = container.streams.audio[0]
+            for frame in container.decode(stream):
+                for resampled in resampler.resample(frame):
+                    arr = resampled.to_ndarray()
+                    if arr.ndim > 1:
+                        arr = arr[0]
+                    chunks.append(arr.astype(np.float32, copy=False))
+            # Flush any buffered samples from the resampler
+            for resampled in resampler.resample(None):
+                arr = resampled.to_ndarray()
+                if arr.ndim > 1:
+                    arr = arr[0]
+                chunks.append(arr.astype(np.float32, copy=False))
+
+        if not chunks:
+            raise WhisperUnavailableError(
+                "Recorded audio contained no decodable samples. Please check your microphone and try again."
+            )
+        return np.concatenate(chunks, axis=0)
+
     def _transcribe_sync(self, audio_path: str, language: Optional[str] = None) -> Dict[str, Any]:
         model = self._ensure_model()
         t0 = time.perf_counter()
+        audio_array = self._decode_audio_to_16k_mono(audio_path)
         with self._transcribe_lock:
             segments_iter, info = model.transcribe(
-                audio_path,
+                audio_array,
                 language=language or self.language or None,
                 beam_size=self.beam_size,
                 vad_filter=True,

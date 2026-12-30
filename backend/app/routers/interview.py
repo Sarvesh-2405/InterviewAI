@@ -18,6 +18,7 @@ from app.schemas.interview import (
     InterviewStateUpdate,
     InterviewSummaryOut,
     NextQuestionResponse,
+    ProctorEventCreate,
     SubmitAnswerRequest,
     SubmitAnswerResponse,
 )
@@ -70,6 +71,7 @@ def _serialize_summary(interview: Interview) -> InterviewSummaryOut:
         elapsed_seconds=interview.elapsed_seconds,
         overall_score=interview.overall_score,
         answered_count=answered,
+        proctor_violations=interview.proctor_violations or 0,
         resume_filename=interview.resume.filename if interview.resume else None,
         started_at=interview.started_at,
         completed_at=interview.completed_at,
@@ -84,6 +86,7 @@ def _serialize_full(interview: Interview) -> InterviewOut:
         **base.model_dump(),
         focus_topics=interview.focus_topics or [],
         covered_topics=interview.covered_topics or [],
+        proctor_events=interview.proctor_events or [],
         questions=questions,
     )
 
@@ -390,6 +393,41 @@ async def update_interview_state(
         {"type": "state_changed", "status": interview.status, "elapsed_seconds": interview.elapsed_seconds},
     )
     return _serialize_summary(interview)
+
+
+@router.post("/api/interviews/{interview_id}/proctor-event")
+async def log_proctor_event(
+    interview_id: int,
+    payload: ProctorEventCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Record a screen-sharing/focus/tab proctoring event during an interview."""
+    interview = _get_owned_interview(db, interview_id, current_user.id)
+    events = list(interview.proctor_events or [])
+    entry = {
+        "event_type": payload.event_type,
+        "detail": payload.detail or payload.event_type.replace("_", " ").title(),
+        "elapsed_seconds": payload.elapsed_seconds if payload.elapsed_seconds is not None else interview.elapsed_seconds,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    events.append(entry)
+    interview.proctor_events = events[-100:]
+    interview.proctor_violations = (interview.proctor_violations or 0) + 1
+    db.commit()
+    db.refresh(interview)
+    await ws_manager.broadcast(
+        interview_id,
+        {
+            "type": "proctor_alert",
+            "event": entry,
+            "total_violations": interview.proctor_violations,
+        },
+    )
+    return {
+        "proctor_violations": interview.proctor_violations,
+        "event": entry,
+    }
 
 
 @router.delete("/api/interviews/{interview_id}", status_code=status.HTTP_204_NO_CONTENT)

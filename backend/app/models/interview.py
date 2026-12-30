@@ -40,6 +40,8 @@ class Interview(Base):
     overall_score = Column(Float, nullable=True)  # 0 - 100
     focus_topics = Column(JSON, nullable=True)
     covered_topics = Column(JSON, nullable=True)
+    proctor_violations = Column(Integer, default=0, nullable=False)
+    proctor_events = Column(JSON, nullable=True)
 
     started_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)

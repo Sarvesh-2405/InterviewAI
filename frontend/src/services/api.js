@@ -117,6 +117,15 @@ export const api = {
       body: fd,
     })
   },
+  verifyVoice: (audioBlob, expectedText, filename = 'voice_check.webm') => {
+    const fd = new FormData()
+    fd.append('file', audioBlob, filename)
+    fd.append('expected_text', expectedText)
+    return request('/api/voice/verify', {
+      method: 'POST',
+      body: fd,
+    })
+  },
 
   // Auth
   register: (payload) => request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
@@ -159,6 +168,11 @@ export const api = {
       }),
     }),
   deleteInterview: (id) => request(`/api/interviews/${id}`, { method: 'DELETE' }),
+  logProctorEvent: (id, payload) =>
+    request(`/api/interviews/${id}/proctor-event`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Reports & Analytics
   getReport: (interviewId) => request(`/api/reports/interview/${interviewId}`),

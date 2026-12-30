@@ -164,6 +164,15 @@ export default function ReportPage() {
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             {iv?.title} · {interviewTypeLabel(iv?.interview_type)} · {iv?.difficulty} · {formatDate(iv?.completed_at || report.created_at)} · {formatDuration(iv?.elapsed_seconds || 0)}
+            {iv?.proctor_violations > 0 ? (
+              <span className="ml-2 inline-flex items-center rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+                {iv.proctor_violations} Proctoring Alert{iv.proctor_violations > 1 ? 's' : ''}
+              </span>
+            ) : (
+              <span className="ml-2 inline-flex items-center rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                0 Focus Alerts
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap">

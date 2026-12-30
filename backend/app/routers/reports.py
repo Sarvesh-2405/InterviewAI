@@ -33,6 +33,7 @@ def _summary(interview: Interview) -> InterviewSummaryOut:
         elapsed_seconds=interview.elapsed_seconds,
         overall_score=interview.overall_score,
         answered_count=answered,
+        proctor_violations=interview.proctor_violations or 0,
         resume_filename=interview.resume.filename if interview.resume else None,
         started_at=interview.started_at,
         completed_at=interview.completed_at,
